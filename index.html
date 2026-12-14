@@ -1107,7 +1107,175 @@
         renderMistakes();
       }
     }
-
+    // ==================== CHỈNH SỬA / KHÓA ĐÁP ÁN (mã: 2601) ====================
+    const EDIT_CODE = "2601";
+    const OVERRIDE_KEY = "lsd_overrides_v1";
+    const ORIGINALS = JSON.parse(JSON.stringify(QUIZ_DATA));
+    let overrides = JSON.parse(localStorage.getItem(OVERRIDE_KEY) || "{}");
+    let editing = null;
+    
+    // --- Tạo popup chỉnh sửa ---
+    document.body.insertAdjacentHTML("beforeend", `
+    <div id="edit-modal" onclick="if(event.target===this) closeEditModal()" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="bg-white dark:bg-slate-900 rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 border border-slate-200 dark:border-slate-800">
+        <div class="flex items-start justify-between gap-3 mb-4">
+          <div>
+            <h3 class="text-lg font-extrabold text-slate-900 dark:text-white">✏️ Chỉnh sửa đáp án</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Tối đa 4 đáp án A–D. Tick tròn bên trái để chọn đáp án đúng.</p>
+          </div>
+          <button onclick="closeEditModal()" class="text-slate-400 hover:text-slate-700 dark:hover:text-white text-lg">✕</button>
+        </div>
+        <div id="edit-q-text" class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-800 dark:text-slate-100 leading-relaxed mb-4"></div>
+        <div id="edit-rows" class="space-y-3"></div>
+        <p id="edit-error" class="hidden mt-3 text-sm font-semibold text-rose-600 dark:text-rose-400"></p>
+        <div class="flex flex-wrap items-center justify-between gap-2 mt-5 pt-4 border-t border-slate-100 dark:border-slate-800">
+          <button id="edit-restore-btn" onclick="restoreOriginal()" class="hidden px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition">↩️ Khôi phục bản gốc</button>
+          <div class="flex gap-2 ml-auto">
+            <button onclick="closeEditModal()" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition">Hủy</button>
+            <button onclick="saveEdit()" class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition">🔒 Lưu & khóa đáp án</button>
+          </div>
+        </div>
+      </div>
+    </div>`);
+    
+    // --- Áp dụng các chỉnh sửa đã lưu ---
+    function applyOverrides() {
+      Object.keys(overrides).forEach(key => {
+        const [sec, idxStr] = key.split("#");
+        const item = (QUIZ_DATA[sec] || [])[parseInt(idxStr)];
+        const ov = overrides[key];
+        if (!item || item.q !== ov.q) return;
+        item.options = [...ov.options];
+        item.ans = ov.ans;
+        item.locked = true;
+      });
+    }
+    
+    function escapeHtml(s) {
+      return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+    
+    // --- Yêu cầu nhập mã mỗi lần muốn sửa ---
+    function requestEdit(sec, idx) {
+      const code = prompt("🔒 Nhập mã để chỉnh sửa đáp án:");
+      if (code === null) return;
+      if (code.trim() !== EDIT_CODE) {
+        alert("Sai mã! Không thể chỉnh sửa.");
+        return;
+      }
+      openEditModal(sec, idx);
+    }
+    
+    function openEditModal(sec, idx) {
+      const item = QUIZ_DATA[sec][idx];
+      editing = { sec, idx };
+      document.getElementById("edit-q-text").innerText = `Câu ${item.stt}: ${item.q}`;
+      document.getElementById("edit-error").classList.add("hidden");
+      document.getElementById("edit-restore-btn").classList.toggle("hidden", !overrides[sec + "#" + idx]);
+    
+      const ansLetter = LETTERS.includes(item.ans) ? item.ans : "";
+      document.getElementById("edit-rows").innerHTML = [0, 1, 2, 3].map(i => {
+        const raw = (item.options[i] || "").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+        return `
+          <div class="flex items-start gap-2.5">
+            <label class="flex items-center gap-2 pt-2 cursor-pointer select-none" title="Chọn làm đáp án đúng">
+              <input type="radio" name="edit-correct" value="${LETTERS[i]}" ${ansLetter === LETTERS[i] ? "checked" : ""} class="w-4 h-4 accent-emerald-600">
+              <span class="w-7 h-7 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-extrabold flex items-center justify-center">${LETTERS[i]}</span>
+            </label>
+            <textarea id="edit-opt-${i}" rows="2" placeholder="${raw ? "" : "Đáp án " + LETTERS[i] + " (đang trống — nhập để thêm)"}"
+              class="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-600 text-sm bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 outline-none">${escapeHtml(raw)}</textarea>
+          </div>`;
+      }).join("");
+    
+      document.getElementById("edit-modal").classList.remove("hidden");
+    }
+    
+    function closeEditModal() {
+      document.getElementById("edit-modal").classList.add("hidden");
+      editing = null;
+    }
+    
+    function saveEdit() {
+      if (!editing) return;
+      const { sec, idx } = editing;
+      const item = QUIZ_DATA[sec][idx];
+      const err = document.getElementById("edit-error");
+      const showErr = msg => { err.innerText = msg; err.classList.remove("hidden"); };
+    
+      const opts = [0, 1, 2, 3].map(i =>
+        document.getElementById("edit-opt-" + i).value.trim().replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      );
+      const checked = document.querySelector('input[name="edit-correct"]:checked');
+    
+      if (opts.filter(Boolean).length < 2) return showErr("Cần ít nhất 2 đáp án có nội dung.");
+      if (!checked) return showErr("Hãy tick chọn 1 đáp án đúng.");
+      if (!opts[LETTERS.indexOf(checked.value)]) return showErr("Đáp án đúng đang chọn là ô trống. Hãy nhập nội dung hoặc chọn ô khác.");
+    
+      item.options = opts;
+      item.ans = checked.value;
+      item.locked = true;
+      overrides[sec + "#" + idx] = { q: item.q, options: opts, ans: item.ans };
+      localStorage.setItem(OVERRIDE_KEY, JSON.stringify(overrides));
+    
+      if (mistakesMap[item.q]) { mistakesMap[item.q] = item; saveMistakes(); }
+    
+      closeEditModal();
+      renderStudy();
+    }
+    
+    function restoreOriginal() {
+      if (!editing) return;
+      if (!confirm("Khôi phục câu này về đáp án gốc?")) return;
+      const { sec, idx } = editing;
+      const item = QUIZ_DATA[sec][idx];
+      const orig = ORIGINALS[sec][idx];
+      item.options = [...orig.options];
+      item.ans = orig.ans;
+      delete item.locked;
+      delete overrides[sec + "#" + idx];
+      localStorage.setItem(OVERRIDE_KEY, JSON.stringify(overrides));
+      if (mistakesMap[item.q]) { mistakesMap[item.q] = item; saveMistakes(); }
+      closeEditModal();
+      renderStudy();
+    }
+    
+    document.addEventListener("keydown", e => { if (e.key === "Escape") closeEditModal(); });
+    
+    // --- Tự gắn nút "Sửa" + nhãn "Đã khóa" vào các thẻ câu hỏi ở chế độ Đề cương ---
+    function decorateStudyCards() {
+      const list = QUIZ_DATA[studySection] || [];
+      document.querySelectorAll("#study-list > div").forEach(card => {
+        const label = card.querySelector("span.rounded-xl");
+        const header = card.firstElementChild;
+        if (!label || !header || !header.lastElementChild) return;
+    
+        const stt = label.innerText.replace("Câu", "").trim();
+        const idx = list.findIndex(i => i.stt === stt);
+        if (idx < 0) return;
+    
+        const badge = header.lastElementChild;
+        const wrap = document.createElement("div");
+        wrap.className = "flex flex-wrap items-center justify-end gap-2 shrink-0";
+        header.appendChild(wrap);
+    
+        if (list[idx].locked) {
+          wrap.insertAdjacentHTML("beforeend",
+            `<span class="px-2.5 py-1 rounded-xl text-xs font-bold bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">🔒 Đã khóa</span>`);
+        }
+        wrap.appendChild(badge);
+        wrap.insertAdjacentHTML("beforeend",
+          `<button onclick="event.stopPropagation(); requestEdit('${studySection}', ${idx})"
+            class="px-2.5 py-1 rounded-xl text-xs font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition">✏️ Sửa</button>`);
+      });
+    }
+    
+    const _renderStudyOrig = renderStudy;
+    renderStudy = function () {
+      _renderStudyOrig();
+      decorateStudyCards();
+    };
+    
+    applyOverrides();
     // Boot
     initTheme();
     updateMistakeCounter();
